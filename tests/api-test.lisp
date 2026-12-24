@@ -51,8 +51,8 @@
     (ok (string= "#<LOCALE de :X 1>"
                  (prin1-to-string (locale-with-parameters "de" :x 1))))
     (ok (string= "de" (princ-to-string (locale-with-parameters "de" :x 1))))
-    (ok (signals (let ((*print-readably* t)) (prin1-to-string l))
-            'print-not-readable))))
+    (ok (signals (let ((*print-readably* t)) (prin1 l (make-broadcast-stream)))
+                 'print-not-readable))))
 
 (deftest load-form
   (dolist (l (list (parse-locale "ja-JP-u-ca-japanese")
