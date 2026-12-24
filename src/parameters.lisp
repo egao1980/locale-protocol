@@ -114,3 +114,21 @@ MISSING-LOCALE-PARAMETER, both with USE-VALUE."
     (if (%parameter-default-p entry)
         (values (%parameter-default entry) :default)
         (%parameter-error 'missing-locale-parameter key l))))
+
+;;; Standard parameters (docs/BRIEF.md, Text encoding and line end).
+
+(define-locale-parameter :encoding
+    :default :utf-8
+  :documentation "Text encoding: an encoding keyword, the IANA / Java charset name
+lowercased (:utf-8, :euc-jp, :shift_jis, :windows-1251). Values are not checked.")
+
+(define-locale-parameter :line-end
+    :documentation "Text line end, :LF or :CRLF. The root locale answers
+PLATFORM-LINE-END of the running platform.")
+
+(defmethod locale-default ((key (eql :line-end)) locale)
+  "On the root locale: PLATFORM-LINE-END of (UIOP:OPERATING-SYSTEM), read at call
+time. Other locales: none."
+  (if (locale-root-p locale)
+      (values (platform-line-end (uiop:operating-system)) t)
+      (values nil nil)))

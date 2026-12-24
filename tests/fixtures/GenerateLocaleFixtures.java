@@ -1,6 +1,7 @@
 // Fixture generator for locale-protocol tests.
 // Reference: java.util.Locale (Builder.setLanguageTag, toLanguageTag, getters,
-// LanguageRange, lookupTag, filterTags). Run from the repo root:
+// LanguageRange, lookupTag, filterTags) and java.nio.charset.Charset (POSIX
+// codesets). Run from the repo root:
 //   java tests/fixtures/GenerateLocaleFixtures.java > tests/fixtures/java-locale.sexp
 // Variants are lowercased in every canonical form (docs/BRIEF.md). Duplicate
 // variants and singletons, and the empty string, are malformed in the brief
@@ -93,6 +94,29 @@ public class GenerateLocaleFixtures {
         {"C.UTF-8", "", "", "", "", ""},
         {"en", "en", "", "", "", ""},
         {"iw_IL.UTF-8", "iw", "", "IL", "", ""},
+    };
+
+    // POSIX codesets (the part after '.' in a POSIX locale name) as glibc and
+    // macOS spell them. Java's canonical charset name, lowercased, is the
+    // encoding keyword's name (docs/BRIEF.md, Text encoding). Java rejects
+    // the last group: their records say NIL (unknown-codeset). The glibc
+    // short spellings Java rejects (iso885915, koi8r) are checked in tests/
+    // against these records.
+    static final String[] CODESETS = {
+        "UTF-8", "utf-8", "utf8", "UTF8",
+        "US-ASCII", "ASCII", "ANSI_X3.4-1968",
+        "ISO8859-1", "ISO-8859-1", "8859_1", "ISO8859-2", "ISO8859-3", "ISO8859-4",
+        "ISO8859-5", "ISO8859-6", "ISO8859-7", "ISO8859-8", "ISO8859-9",
+        "ISO8859-13", "ISO8859-15", "ISO-8859-15", "8859_15",
+        "eucJP", "EUC-JP", "euc-jp", "SJIS", "sjis", "Shift_JIS",
+        "GB18030", "GB2312", "eucCN", "GBK", "Big5", "big5", "eucKR", "EUC-KR",
+        "KOI8-R", "KOI8-U",
+        "CP1250", "CP1251", "CP1252", "CP1253", "CP1254", "CP1255", "CP1256",
+        "CP1257", "CP1258", "windows-1251", "CP866", "ibm866", "CP437", "ibm437",
+        "TIS-620",
+        // unknown to Java
+        "ARMSCII-8", "GEORGIAN-PS", "PT154", "VISCII", "ISO8859-10", "ISO8859-11",
+        "ISO8859-14", "ISO8859-16", "foo",
     };
 
     static StringBuilder out = new StringBuilder();
@@ -229,6 +253,16 @@ public class GenerateLocaleFixtures {
             if (!p[5].isEmpty()) b.setUnicodeLocaleKeyword("cu", p[5]);
             out.append("(:posix ").append(q(p[0])).append(" :canonical ")
                .append(q(b.build().toLanguageTag())).append(")\n");
+        }
+        out.append(";;; POSIX codesets: java.nio.charset.Charset.forName(codeset).name(), lowercased.\n");
+        for (String c : CODESETS) {
+            String name;
+            try {
+                name = java.nio.charset.Charset.forName(c).name().toLowerCase(Locale.ROOT);
+            } catch (IllegalArgumentException e) { // unsupported or illegal name
+                name = null;
+            }
+            out.append("(:codeset ").append(q(c)).append(" :encoding ").append(q(name)).append(")\n");
         }
         System.out.print(out);
     }

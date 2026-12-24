@@ -1,5 +1,5 @@
 (defsystem "locale-protocol"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "Locale identity for cl-stack: BCP 47 tags, the current locale, OS discovery, Accept-Language negotiation and locale parameters"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -10,6 +10,7 @@
                (:file "conditions")
                (:file "tag")
                (:file "locale")
+               (:file "encoding")
                (:file "os")
                (:file "negotiate")
                (:file "parameters"))
@@ -27,7 +28,8 @@
                (:file "tag-test")
                (:file "api-test")
                (:file "current-test")
-               (:file "parameter-test"))
+               (:file "parameter-test")
+               (:file "encoding-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

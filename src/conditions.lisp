@@ -45,3 +45,10 @@ LOCALE the locale asked."))
                      (locale-parameter-error-locale condition))))
   (:documentation "No override, extension, LOCALE-DEFAULT method or registered default
 answers the parameter."))
+
+(define-condition unknown-codeset (locale-error)
+  ((name :initarg :name :initform nil :reader unknown-codeset-name))
+  (:report (lambda (condition stream)
+             (format stream "Unknown POSIX codeset ~S." (unknown-codeset-name condition))))
+  (:documentation "A POSIX codeset is not in the codeset table. NAME is the codeset
+string as given."))
