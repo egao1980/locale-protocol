@@ -1,6 +1,6 @@
 # locale-protocol: capability brief
 
-Locale identity for cl-stack (egao1980/cl-stack#1083): BCP 47 tags, the current locale, OS discovery, Accept-Language negotiation, and locale parameters that other protocols resolve from the current locale. Like Java `java.util.Locale` and Babel `Locale`, without any per-locale data.
+Locale identity for cl-stack (egao1980/cl-stack#1083): BCP 47 tags, the current locale, OS discovery, Accept-Language negotiation, and locale parameters that other protocols resolve from the current locale, text encoding and line end among them (locale-protocol#2). Like Java `java.util.Locale` and Babel `Locale`, without any per-locale data.
 
 ## Home (decided)
 
@@ -75,7 +75,7 @@ Input case never matters (Java's `UND` vs `und` quirk is not kept: the generator
 | Symbol | Meaning |
 | --- | --- |
 | `*locale*` | A locale or NIL. Global value NIL: "the OS locale". Bind it with `with-locale`. |
-| `(current-locale)` | `*locale*` when it is a locale, else `(os-locale)` with malformed OS values skipped (the `continue` restart below). Never cached: each call reads the environment again. |
+| `(current-locale)` | `*locale*` when it is a locale, else `(os-locale)` with malformed OS values and unknown codesets skipped (the `continue` restarts below). Never cached: each call reads the environment again. |
 | `(with-locale designator &body body)` | Bind `*locale*` to `(locale designator)` (evaluated once) around BODY. |
 
 - **Dynamic binding only.** No `(setf current-locale)`, no process-wide setter. A new thread sees the global value (NIL → OS locale) unless its creator binds `*locale*` in it.
@@ -85,7 +85,8 @@ Input case never matters (Java's `UND` vs `und` quirk is not kept: the generator
 `(os-locale &key (category :messages) environment os)` → a locale.
 
 - CATEGORY: `:messages`, `:ctype`, `:collate`, `:monetary`, `:numeric` or `:time`; anything else is a `type-error`.
-- Sources in order (POSIX): `LC_ALL`, then `LC_<CATEGORY>` (`LC_MESSAGES` …), then `LANG`. An empty value counts as unset. The first set one decides; its value goes through `parse-posix-locale`.
+- Sources in order (POSIX): `LC_ALL`, then `LC_<CATEGORY>` (`LC_MESSAGES` …), then `LANG`. An empty value counts as unset. The first set one decides the tag; its value is read with the `parse-posix-locale` grammar, its codeset ignored for the tag (the tag never fails for its codeset).
+- The result also carries the OS parameters `:encoding` and `:line-end` as overrides (see Text encoding and line end).
 - None set: `(platform-locale-name os category)`; NIL from it → `(root-locale)`.
 - ENVIRONMENT: when supplied, an alist `(("LANG" . "de_DE.UTF-8") …)` that stands in for the process environment (the test seam). When not supplied, `uiop:getenv`.
 - OS: default `(uiop:operating-system)`.
@@ -93,11 +94,13 @@ Input case never matters (Java's `UND` vs `und` quirk is not kept: the generator
 
 `(parse-posix-locale string)` → a locale. Grammar `language[_territory][.codeset][@modifier]`, case-insensitive:
 
-- `language` 2–3 letters, `territory` 2 letters or 3 digits. Codeset and modifier, when their `.` / `@` is there, are non-empty. The codeset is ignored (encoding is not part of the locale).
-- `C` and `POSIX`, with or without a codeset (`C.UTF-8`): the root.
-- Modifiers: `euro` → `-u-cu-eur` (as ICU), `latin` → script `Latn`, `cyrillic` → script `Cyrl`, `valencia` → variant `valencia`; any other modifier is ignored.
+- `language` 2–3 letters, `territory` 2 letters or 3 digits. Codeset and modifier, when their `.` / `@` is there, are non-empty. The codeset becomes the `:encoding` override through `codeset-encoding` (`ja_JP.eucJP` → `#<LOCALE ja-JP :ENCODING :EUC-JP>`); no codeset, no override.
+- `C` and `POSIX`, with or without a codeset (`C.UTF-8`): the root (with `:encoding` from the codeset when there is one).
+- A name that fails the grammar but is a known codeset by itself (`UTF-8`, `utf8`: macOS sets `LC_CTYPE=UTF-8`) is the root with that encoding. The grammar is tried first: `gbk` is the language `gbk`.
+- Modifiers: `euro` → `-u-cu-eur` (as ICU), `latin` → script `Latn`, `cyrillic` → script `Cyrl`, `valencia` → variant `valencia`; any other modifier is ignored. No modifier sets the encoding (`de_DE@euro` has none; glibc's charmap would say ISO-8859-15, but that is locale data).
 - The result is canonical as above (`iw_IL` → `he-IL`).
-- Anything else (`en-US`, `de_DE_X`, `""`) is malformed: `malformed-locale-tag` with `use-value`.
+- Anything else (`en-US`, `de_DE_X`, `""`, `ARMSCII-8`) is malformed: `malformed-locale-tag` with `use-value`. Malformed is checked before the codeset.
+- A well-formed name with an unknown codeset (`hy_AM.ARMSCII-8`): `unknown-codeset` with `use-value` (an encoding keyword, becomes the override) and `continue` (the locale without `:encoding`).
 
 `(platform-locale-name os category)` — generic function. Methods specialise OS with `eql` on the keyword `uiop:operating-system` returns and answer a locale or NIL. The default method answers NIL. This slice ships no other method.
 
@@ -145,6 +148,71 @@ The consumer pattern (not part of this protocol):
     ...))
 ```
 
+### Text encoding and line end (locked, locale-protocol#2)
+
+User decision (cl-stack#1083, answer 1): text encoding and line end are part of the locale. They are two standard parameters that locale-protocol registers itself, through its own mechanism. Consumers (encoding-protocol `make-text-stream` and string codecs, pathlib and process text I/O) read them with `locale-parameter` when the caller leaves `:encoding` / `:line-end` out.
+
+| Parameter | Values | Registered default | `-u-` key |
+| --- | --- | --- | --- |
+| `:encoding` | An encoding keyword: the IANA / Java charset name, lowercased, as a keyword (`:utf-8`, `:euc-jp`, `:iso-8859-15`, `:shift_jis`, `:windows-1251`). encoding-protocol's `find-encoding` / `normalize-encoding` resolve every one. | `:utf-8` (source `:default`) | none |
+| `:line-end` | `:lf` or `:crlf`, as encoding-protocol's `make-text-stream :line-end`. | none; locale-protocol's `locale-default` method answers on the root locale with `(platform-line-end (uiop:operating-system))`, read at call time (source: the root locale). | none |
+
+- Names match the consumer's keyword arguments: `(make-text-stream s :encoding (locale-parameter :encoding) :line-end (locale-parameter :line-end))`.
+- **No dependency on encoding-protocol.** locale-protocol owns the POSIX codeset table below (as Python's `locale.locale_encoding_alias` does) and answers keywords; it never checks a value against encoding-protocol. `locale-with-parameters` takes any value; a bad one is the consumer's error.
+- **No tag form.** BCP 47, CLDR and Java have no encoding key; a `-x-` private-use form would be another application's private use, and parents, negotiation and i18n catalogs drop or misread it. Explicit values are parameters only: `locale-with-parameters` / `with-locale-parameters`. `de-DE-x-iso8859-1` has no encoding.
+- Printing and `locale=` are the existing parameter rules: `#<LOCALE de-DE :ENCODING :UTF-8 :LINE-END :LF>`; an OS locale is not `locale=` to its bare tag.
+
+`(codeset-encoding string)` → the encoding keyword for a POSIX codeset (the part after `.`).
+
+- Matching: glibc's codeset normalisation (`_nl_normalize_codeset`): keep ASCII letters and digits, lowercase them; all digits → prefix `iso`. `ISO8859-15`, `ISO-8859-15`, `iso885915`, `8859_15` are one key.
+- Not a string: `type-error`. Not in the table (`""` included): `unknown-codeset` (reader `unknown-codeset-name`, the string as given) with `use-value` (returned) and `continue` (returns NIL).
+- The table: Java's supported charsets that encoding-protocol also resolves. The keyword is `Charset.forName(codeset).name()` lowercased (JDK 27 fixture).
+
+| Normalised keys | Keyword |
+| --- | --- |
+| `utf8` | `:utf-8` |
+| `usascii`, `ascii`, `ansix341968` | `:us-ascii` |
+| `iso88591` … `iso88599`, `iso885913`, `iso885915` | `:iso-8859-1` … `:iso-8859-9`, `:iso-8859-13`, `:iso-8859-15` |
+| `eucjp` | `:euc-jp` |
+| `sjis`, `shiftjis` | `:shift_jis` |
+| `gb18030` | `:gb18030` |
+| `gb2312`, `euccn` | `:gb2312` |
+| `gbk` | `:gbk` |
+| `big5` | `:big5` |
+| `euckr` | `:euc-kr` |
+| `koi8r` / `koi8u` | `:koi8-r` / `:koi8-u` |
+| `cp1250` … `cp1258`, `windows1250` … `windows1258` | `:windows-1250` … `:windows-1258` |
+| `cp866`, `ibm866` / `cp437`, `ibm437` | `:ibm866` / `:ibm437` |
+| `tis620` | `:tis-620` |
+
+Unknown on purpose: what Java rejects (`ISO8859-10`, `-11`, `-14`, `-16`, `ARMSCII-8`, `GEORGIAN-PS`, `PT154`, `VISCII`, glibc's `ujis`) and what encoding-protocol has no charset for (`eucTW`, `BIG5-HKSCS`, `CP949`).
+
+`(platform-line-end os)` — generic function, OS as `platform-locale-name` (`eql` on the `uiop:operating-system` keyword). Default method `:lf`; a method on `:win` answers `:crlf`. Pure Lisp: both ship here.
+
+**From the OS** (`os-locale`):
+
+- `:encoding` follows `LC_CTYPE`, whatever CATEGORY, as `nl_langinfo(CODESET)` does: the first set (non-empty) of `LC_ALL`, `LC_CTYPE`, `LANG`. Its codeset → `:encoding` override; a bare known codeset (`LC_CTYPE=UTF-8`) too. No codeset, `C`, `POSIX`, nothing set, or only a platform answer: no override, so the default `:utf-8`.
+- In these encoding sources a malformed value adds nothing, signals nothing and the next source is read (the tag sources signal as before). An unknown codeset signals `unknown-codeset` once, from the encoding sources (`use-value`: that encoding; `continue`: no override). `current-locale` continues both.
+- `:line-end` is `(platform-line-end os)` on every result, the root included.
+- Override order on the result: `:encoding` (when present), then `:line-end`, then the overrides the locale already had (from `use-value` or `platform-locale-name`), which win.
+
+**C / POSIX and no codeset: UTF-8.** What the references do (macOS, JDK 27.0.1, CPython 3.15.2; commands in locale-protocol#2):
+
+| Environment | Java `native.encoding` | Java `file.encoding` / `Charset.defaultCharset()` / `sun.jnu.encoding` | Python `locale.getencoding()` | Python `getpreferredencoding(False)` (UTF-8 mode on by default, PEP 686) | Here |
+| --- | --- | --- | --- | --- | --- |
+| `LANG=C` | `US-ASCII` | `UTF-8` | `UTF-8` (C coerced to `C.UTF-8`, PEP 538) | `utf-8` | `:utf-8` default |
+| `LC_ALL=C LANG=ja_JP.eucJP` | `US-ASCII` | `UTF-8` | `US-ASCII` | `utf-8` | `:utf-8` default |
+| `LANG=de_DE` | `ISO8859-1` (charmap) | `UTF-8` | `utf-8` | `utf-8` | `:utf-8` default |
+| `LANG=ja_JP.eucJP` | `eucJP` | `UTF-8` | `eucJP` | `utf-8` | `:euc-jp` |
+| `LANG=de_DE.UTF-8 LC_CTYPE=ja_JP.eucJP` | `eucJP` | `UTF-8` | `eucJP` | `utf-8` | `:euc-jp` |
+| `LANG=de_DE.UTF-8 LC_TIME=ru_RU.KOI8-R` | `UTF-8` | `UTF-8` | `UTF-8` | `utf-8` | `:utf-8` |
+| `LC_CTYPE=UTF-8` | `UTF-8` | `UTF-8` | `UTF-8` | `utf-8` | `:utf-8` |
+| nothing set | `UTF-8` | `UTF-8` | `UTF-8` | `utf-8` | `:utf-8` default |
+
+The locale's codeset is what Java calls `native.encoding` and Python `getencoding()`: it is kept when the name says it. Where the name does not say it, both runtimes' text default is UTF-8 (JEP 400, PEP 686), and the charmap answer (ASCII for C, ISO-8859-1 for `de_DE`) needs locale data this protocol does not hold. So: UTF-8.
+
+**Line end.** `System.lineSeparator()` and `os.linesep`: `\r\n` on Windows, `\n` elsewhere (`\n` on macOS, checked). Not from the tag: no locale names a line end.
+
 ## Conditions (locked)
 
 | Condition | Parent | Readers |
@@ -154,10 +222,12 @@ The consumer pattern (not part of this protocol):
 | `locale-parameter-error` | `locale-error` | `locale-parameter-error-key`, `locale-parameter-error-locale` (the locale asked) |
 | `unknown-locale-parameter` | `locale-parameter-error` | — |
 | `missing-locale-parameter` | `locale-parameter-error` | — |
+| `unknown-codeset` | `locale-error` | `unknown-codeset-name` (the codeset string as given) |
 
 - Every condition has a `:report`.
 - `parse-locale`, `parse-posix-locale` and `locale` (on a string) establish `use-value` around the signal: the value, a designator, is coerced with `locale` and returned.
 - `os-locale` adds `continue` (skip the variable).
+- `unknown-codeset`: `use-value` (an encoding) and `continue` (no encoding) from `codeset-encoding`, `parse-posix-locale` and `os-locale`.
 - Wrong argument types: `type-error`.
 
 ## Out of scope
@@ -169,12 +239,20 @@ The consumer pattern (not part of this protocol):
 
 ## For the user to confirm
 
-1. **Encoding and line ending are not part of the locale.** They are platform and per-stream defaults (`LANG=…UTF-8` codeset is ignored by `parse-posix-locale`). Where they should live is a separate decision.
+Answered 2026-12-24 (cl-stack#1083): 1 changed (encoding and line end are part of the locale: section above), 2–6 confirmed. Kept for the record; the new points from locale-protocol#2 are 7–12.
+
+1. ~~Encoding and line ending are not part of the locale.~~ Changed: they are (Text encoding and line end).
 2. **Reading of the parameters remark.** Overrides live on the locale object (`locale-with-parameters`), so `with-locale "ja"` inside `with-locale-parameters` drops them, and `locale=` sees them. The alternative was a separate special variable that applies to every locale.
 3. **Global value NIL = OS locale, read on every call** (Java-like default, no caching, no setter). The alternative: root unless the application binds one.
 4. **Negotiation = Lookup, then basic filtering**, so `Accept-Language: en` picks `en-US` when only regional English exists. The old i18n backends used an ad-hoc score.
 5. **Parent chain = truncation**, no CLDR `parentLocales` (`en-AU` → `en`, not `en-001`). CLDR parents could come later as l10n data.
 6. **Canonical form = Java's**, with the three RFC 5646 differences above (lowercase variants, repeated variants / singletons malformed, empty string malformed).
+7. **No codeset, `C`, `POSIX` → UTF-8**, not the charmap Java's `native.encoding` reports (US-ASCII for C, ISO-8859-1 for `de_DE`, ISO-8859-15 for glibc's `@euro` names).
+8. **Codeset table = Java ∩ encoding-protocol.** ISO-8859-10/11/14/16, PT154, `ujis` (Java rejects; Python and encoding-protocol know some) and eucTW, Big5-HKSCS, CP949 (encoding-protocol lacks) are unknown. Adding the first group needs another reference (Python's codec names).
+9. **Keywords are IANA / Java names** (`:shift_jis`, `:windows-1251`, `:us-ascii`), not encoding-protocol's canonical keywords (`:shift-jis`, `:cp1251`, `:ascii`), so locale-protocol needs nothing from encoding-protocol.
+10. **No tag form** for either parameter (no `-x-` private use).
+11. **Every `os-locale` result carries `:line-end`**, so it is never `locale=` to its bare tag; explicit locales get the platform's line end from the root, at call time.
+12. **Windows:** no LANG → no encoding override → UTF-8, not the ANSI code page (Java `native.encoding` = `Cp1252` there). The deferred Windows `platform-locale-name` method could add the console / ANSI code page later.
 
 ## Tests (acceptance)
 
@@ -183,3 +261,4 @@ The consumer pattern (not part of this protocol):
 - `tests/api-test.lisp`: designators, equality, printing, `make-locale`, conditions and restarts.
 - `tests/current-test.lisp`: `with-locale` nesting, non-local exit, threads, `os-locale` precedence through the ENVIRONMENT seam.
 - `tests/parameter-test.lisp`: the parameter mechanism with a toy consumer defined in the test file.
+- `tests/encoding-test.lisp` (locale-protocol#2): `codeset-encoding` against the fixture's `:codeset` records (`java.nio.charset.Charset.forName(codeset).name()`, lowercased; NIL = Java rejects it), glibc spellings against those records, the unknown-codeset restarts, POSIX names with codesets, `os-locale` encoding precedence through ENVIRONMENT (each case agrees with the table above), `platform-line-end` and the OS seam, explicit overrides, printing and `locale=`.
