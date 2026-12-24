@@ -20,7 +20,7 @@ Package `locale-protocol`, nickname `stack-locale`. Everything below is exported
 | --- | --- |
 | `locale`, `localep` | The class (immutable, no writers) and its predicate. |
 | `(parse-locale string)` | Parse a BCP 47 tag (RFC 5646). Returns a locale in canonical form. Not a string: `type-error`. |
-| `(make-locale &key language script region variants extensions private-use)` | The locale `parse-locale` returns for the tag joined from these parts. Strings, `variants` a list, `extensions` an alist like `locale-extensions`. No arguments: the root locale. |
+| `(make-locale &key language script region variants extensions private-use)` | Strings (any case), `variants` a list, `extensions` an alist like `locale-extensions`. Each part is checked against its own RFC 5646 production (language 2–8 letters, script 4 letters, region 2 letters or 3 digits, …); a bad part signals `malformed-locale-tag` (string: the parts joined with `-`, position NIL). The result is the locale `parse-locale` returns for the joined tag. No arguments: the root locale. |
 | `(locale designator)` | Coerce a designator: a locale is returned as is (`eq`); a string goes through `parse-locale`. Anything else, NIL included: `type-error` (expected type `(or locale string)`). |
 | `(root-locale)` | The root locale, tag `"und"`. The same object on every call. |
 | `(locale-root-p designator)` | True when the tag is `"und"` (parameter overrides do not matter). |
@@ -36,7 +36,7 @@ Readers. Each takes a locale designator.
 | `locale-region` | Uppercase 2-letter or 3-digit string, or NIL. |
 | `locale-variants` | List of lowercase strings, in tag order. |
 | `locale-extensions` | Alist `(singleton-char . "subtags")` for every extension but `x`, sorted by singleton, values canonical (`#\u . "ca-gregory-co-phonebk"`). |
-| `(locale-extension locale char)` | One entry of that alist, or NIL. |
+| `(locale-extension locale char)` | The subtags string for singleton CHAR (case-insensitive), or NIL. `#\x` answers the private use, as Java `getExtension`. |
 | `locale-private-use` | The `x-` part without the `x-` (`"twain"`), or NIL. |
 | `locale-unicode-keywords` | Alist `("key" . "type")` of the `-u-` keywords, sorted by key. A key with no type has type `""`. |
 | `(locale-unicode-keyword locale key)` | The type string for KEY (case-insensitive), or NIL. |
@@ -51,7 +51,7 @@ The reference is `java.util.Locale`: `new Locale.Builder().setLanguageTag(tag).b
 2. A repeated variant (§2.2.5) or a repeated singleton (§2.2.9), case-insensitive, is malformed; the position is that of the repeat (`de-DE-1996-1996` → 11, `en-a-bbb-a-ccc` → 9). Java keeps the variant and drops the singleton.
 3. The empty string is malformed at position 0. Java reads it as the root.
 
-What that means in practice: case conventions (`en-US`, `zh-Hant-TW`), extlang replaces the language (`zh-yue-HK` → `yue-HK`), the 26 grandfathered tags map as Java maps them (`i-klingon` → `tlh`, `en-GB-oed` → `en-GB-x-oed`, `i-default` → `en-x-i-default`), legacy codes `iw` / `in` / `ji` → `he` / `id` / `yi`, extensions sorted by singleton, `-u-` attributes and keywords sorted, a repeated `-u-` key keeps the first (UTS #35). No CLDR alias data (`sh` stays `sh`), no likely-subtags.
+Input case never matters (Java's `UND` vs `und` quirk is not kept: the generator feeds Java the lowercased tag). What that means in practice: case conventions (`en-US`, `zh-Hant-TW`), extlang replaces the language (`zh-yue-HK` → `yue-HK`), the 26 grandfathered tags map as Java maps them (`i-klingon` → `tlh`, `en-GB-oed` → `en-GB-x-oed`, `i-default` → `en-x-i-default`), legacy codes `iw` / `in` / `ji` → `he` / `id` / `yi`, extensions sorted by singleton, `-u-` attributes and keywords sorted, a repeated `-u-` key keeps the first (UTS #35). No CLDR alias data (`sh` stays `sh`), no likely-subtags.
 
 ### Parent chain (locked)
 
@@ -68,7 +68,7 @@ What that means in practice: case conventions (`en-US`, `zh-Hant-TW`), extlang r
 - `princ` (`*print-escape*` NIL): the tag, `de-AT`.
 - `prin1`: `#<LOCALE de-AT>`, then ` key value` for each parameter override, printed with `~S`: `#<LOCALE de :TOY-WEEK-START :SUN>`. Literally `LOCALE`, whatever the current package.
 - `*print-readably*` true: `print-not-readable`, as `print-unreadable-object` does.
-- `make-load-form` is defined: a locale literal in compiled code loads as a `locale=` locale.
+- `make-load-form` is defined and returns one creation form (no init form): a locale literal in compiled code loads as a `locale=` locale, overrides included.
 
 ### Current locale (locked)
 
@@ -93,7 +93,7 @@ What that means in practice: case conventions (`en-US`, `zh-Hant-TW`), extlang r
 
 `(parse-posix-locale string)` → a locale. Grammar `language[_territory][.codeset][@modifier]`, case-insensitive:
 
-- `language` 2–3 letters, `territory` 2 letters or 3 digits. The codeset is ignored (encoding is not part of the locale).
+- `language` 2–3 letters, `territory` 2 letters or 3 digits. Codeset and modifier, when their `.` / `@` is there, are non-empty. The codeset is ignored (encoding is not part of the locale).
 - `C` and `POSIX`, with or without a codeset (`C.UTF-8`): the root.
 - Modifiers: `euro` → `-u-cu-eur` (as ICU), `latin` → script `Latn`, `cyrillic` → script `Cyrl`, `valencia` → variant `valencia`; any other modifier is ignored.
 - The result is canonical as above (`iw_IL` → `he-IL`).
@@ -120,7 +120,7 @@ The mechanism by which the locale supplies parameters to explicit l10n methods (
 
 | Symbol | Meaning |
 | --- | --- |
-| `(define-locale-parameter name &key unicode-key parse default documentation)` | Register parameter NAME (a symbol, usually a keyword). UNICODE-KEY: a 2-character `-u-` key (`"ca"`) whose type in a tag supplies the value; PARSE: function from that type string to the value (default `identity`); DEFAULT: the value when nothing else answers (absent: no default). Arguments are evaluated. Redefinition replaces. Returns NAME. |
+| `(define-locale-parameter name &key unicode-key parse default documentation)` | Macro, works at top level and inside a function (no compile-time effect needed). Register parameter NAME (a symbol, usually a keyword). UNICODE-KEY: a 2-character `-u-` key (`"ca"`) whose type in a tag supplies the value; PARSE: function from that type string to the value (default `identity`); DEFAULT: the value when nothing else answers (absent: no default). Arguments are evaluated. Redefinition replaces. Returns NAME. |
 | `(locale-default key locale)` | Generic function for the data. Methods specialise KEY with `eql` and answer `(values value t)`, or `(values nil nil)` for "this locale has none". The default method answers `(values nil nil)`. LOCALE is always a locale object. |
 | `(locale-parameter key &optional (locale (current-locale)))` | Resolve KEY for the designator LOCALE. Returns `(values value source)`. |
 | `(locale-with-parameters designator &rest plist)` | A new locale: same tag, these overrides on top of the designator's own (a later value for a key replaces an earlier one). |
