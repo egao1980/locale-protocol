@@ -7,7 +7,12 @@
   :serial t
   :pathname "src"
   :components ((:file "package")
-               (:file "locale"))
+               (:file "conditions")
+               (:file "tag")
+               (:file "locale")
+               (:file "os")
+               (:file "negotiate")
+               (:file "parameters"))
   :in-order-to ((test-op (test-op "locale-protocol/tests"))))
 
 (defsystem "locale-protocol/tests"
