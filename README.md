@@ -43,6 +43,7 @@ Two standard parameters, registered by locale-protocol itself:
 
 ## Changelog
 
+- 0.3.0 (2026-12-27): a malformed bare codeset (`.UTF-8`, `UTF-8.`, `8859.1`, `" utf8 "`) signals `malformed-locale-tag`; it was read as the root with that encoding (#8). `current-locale` skips such a variable.
 - 0.2.0 (2026-12-24): text encoding and line end as standard locale parameters `:encoding` / `:line-end` (#2). `codeset-encoding`, `platform-line-end`, `unknown-codeset`. `parse-posix-locale` keeps the codeset as `:encoding`; `os-locale` results carry `:encoding` and `:line-end`.
 - 0.1.0 (2026-12-24): first release. Locale class, BCP 47 canonical form, parent chain, `*locale*` / `with-locale`, OS discovery (`LC_ALL` / `LC_*` / `LANG`), Accept-Language negotiation (RFC 4647), locale parameters.
 

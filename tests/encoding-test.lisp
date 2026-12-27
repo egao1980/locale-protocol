@@ -109,6 +109,30 @@
         ;; a POSIX name has no line end
         (ok (null (getf (locale-parameters l) :line-end)))))))
 
+(deftest-parametrize bare-codeset-spellings
+    ;; #8: letters, digits, - and _, a letter or digit at both ends
+    ((name encoding)
+     ("UTF-8" :utf-8)
+     ("utf8" :utf-8)
+     ("UTF_8" :utf-8)
+     ("8859_1" :iso-8859-1)
+     (".UTF-8" nil)
+     ("UTF-8." nil)
+     ("8859.1" nil)
+     (" utf8 " nil)
+     ("-UTF-8" nil)
+     ("UTF-8_" nil)
+     ("UTF 8" nil))
+  (cond (encoding
+         (let ((l (parse-posix-locale name)))
+           (ok (locale-root-p l))
+           (ok (equal (list :encoding encoding) (locale-parameters l)))))
+        (t (ok (signals (parse-posix-locale name) 'malformed-locale-tag))
+           (ok (eq (root-locale)
+                   (handler-bind ((malformed-locale-tag (lambda (c) (use-value (root-locale) c))))
+                     (parse-posix-locale name)))
+               "use-value"))))
+
 (deftest posix-encoding-details
   (let ((l (parse-posix-locale "ja_JP.eucJP")))
     (ok (string= "ja-JP" (locale-tag l)))
@@ -201,6 +225,14 @@
     (ok (signals (env-locale env :category :ctype) 'malformed-locale-tag))
     (let ((l (handler-bind ((malformed-locale-tag #'continue))
                (env-locale env :category :ctype))))
+      (ok (string= "ja-JP" (locale-tag l)))
+      (ok (eq :euc-jp (locale-parameter :encoding l))))))
+
+(deftest os-locale-malformed-bare-codeset
+  ;; #8
+  (let ((env '(("LC_ALL" . ".UTF-8") ("LANG" . "ja_JP.eucJP"))))
+    (ok (signals (env-locale env) 'malformed-locale-tag))
+    (let ((l (handler-bind ((malformed-locale-tag #'continue)) (env-locale env))))
       (ok (string= "ja-JP" (locale-tag l)))
       (ok (eq :euc-jp (locale-parameter :encoding l))))))
 
