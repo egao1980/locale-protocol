@@ -1,5 +1,5 @@
 (defsystem "locale-protocol"
-  :version "0.2.0"
+  :version "0.3.0"
   :description "Locale identity for cl-stack: BCP 47 tags, the current locale, OS discovery, Accept-Language negotiation and locale parameters"
   :author "Nikolai Matiushev"
   :license "MIT"

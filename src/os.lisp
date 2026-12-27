@@ -33,6 +33,17 @@ value: the codeset as given in STRING (case kept), or NIL when there is none."
                                      (and (equal modifier "euro") '("u" "cu" "eur"))))))))))
     (values parts (and parts given))))
 
+(defun %bare-codeset-p (string)
+  "True when STRING is spelled as a codeset by itself: ASCII letters, digits, - and _,
+with a letter or digit at both ends. glibc's normalisation drops all
+punctuation, so without this .UTF-8 and 8859.1 would name a codeset too."
+  (flet ((alnum-p (c) (and (char< c (code-char 128)) (alphanumericp c))))
+    (let ((n (length string)))
+      (and (plusp n)
+           (alnum-p (char string 0))
+           (alnum-p (char string (1- n)))
+           (every (lambda (c) (or (alnum-p c) (find c "-_"))) string)))))
+
 (defun %posix-read (string)
   "Read the POSIX locale name STRING without signalling: (values parts codeset
 encoding). PARTS is NIL when STRING is malformed; CODESET the codeset as given or
@@ -43,7 +54,7 @@ that encoding."
     (cond (parts
            (values parts codeset (and codeset (%codeset-keyword codeset))))
           (t
-           (let ((encoding (%codeset-keyword string)))
+           (let ((encoding (and (%bare-codeset-p string) (%codeset-keyword string))))
              (if encoding
                  (values (%parts (root-locale)) string encoding)
                  (values nil nil nil)))))))

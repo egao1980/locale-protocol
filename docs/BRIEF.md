@@ -96,7 +96,7 @@ Input case never matters (Java's `UND` vs `und` quirk is not kept: the generator
 
 - `language` 2–3 letters, `territory` 2 letters or 3 digits. Codeset and modifier, when their `.` / `@` is there, are non-empty. The codeset becomes the `:encoding` override through `codeset-encoding` (`ja_JP.eucJP` → `#<LOCALE ja-JP :ENCODING :EUC-JP>`); no codeset, no override.
 - `C` and `POSIX`, with or without a codeset (`C.UTF-8`): the root (with `:encoding` from the codeset when there is one).
-- A name that fails the grammar but is a known codeset by itself (`UTF-8`, `utf8`: macOS sets `LC_CTYPE=UTF-8`) is the root with that encoding. The grammar is tried first: `gbk` is the language `gbk`.
+- A name that fails the grammar but is a known codeset by itself (`UTF-8`, `utf8`: macOS sets `LC_CTYPE=UTF-8`) is the root with that encoding. The grammar is tried first: `gbk` is the language `gbk`. By itself a codeset is ASCII letters, digits, `-` and `_`, with a letter or digit at both ends: `.UTF-8`, `UTF-8.`, `8859.1` and `" utf8 "` are malformed (#8). `codeset-encoding` keeps glibc's normalisation.
 - Modifiers: `euro` → `-u-cu-eur` (as ICU), `latin` → script `Latn`, `cyrillic` → script `Cyrl`, `valencia` → variant `valencia`; any other modifier is ignored. No modifier sets the encoding (`de_DE@euro` has none; glibc's charmap would say ISO-8859-15, but that is locale data).
 - The result is canonical as above (`iw_IL` → `he-IL`).
 - Anything else (`en-US`, `de_DE_X`, `""`, `ARMSCII-8`) is malformed: `malformed-locale-tag` with `use-value`. Malformed is checked before the codeset.
